@@ -263,6 +263,8 @@ function sonar(){
 
   local tool_path=toolbox/sonar
   local compressed_file=$tool_path/data.tar.gz
+
+  cat $tool_path/chunk_* > $compressed_file
   
   decompresss $tool_path $compressed_file
   
