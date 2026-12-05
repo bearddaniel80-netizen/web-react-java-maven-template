@@ -1,3 +1,9 @@
+x-runtime: &build-target
+    target: runtime
+
+x-env: &environment-file
+    env_file: ./common.env
+
 x-secrets: &secrets-default
     secrets:
       - fastapi_internal_key
@@ -7,7 +13,7 @@ x-secrets: &secrets-default
 x-public-networks: &public-network
     networks:
       - public
-
+ 
 x-private-networks: &private-network
     networks:
       - backend
@@ -21,8 +27,7 @@ services:
   # ==========================================================
 
   caddy:
-    networks:
-      - public
+    <<: *public-network
 
     build: ./caddy
 
@@ -45,18 +50,11 @@ services:
   # ==========================================================
 
   frontend:
-    networks:
-      - public
+    <<: [*environment-file, *public-network]
 
     build:
+      <<: *build-target
       context: ./frontend
-      target: ${TARGET}
-      args:
-        APP_LANG: ${APP_LANG}
-        BUILD_FILE: ${BUILD_FILE}
-        DOMAIN: frontend
-        EXT: ${EXT:-java}   # default to "java" if unset
-
 
   # ==========================================================
   # BFF
@@ -69,15 +67,10 @@ services:
   # ==========================================================
 
   bff:
-    <<: *secrets-default
-    build:
+    <<: [*environment-file, *secrets-default]
+    build: 
+      <<: *build-target
       context: ./bff
-      target: ${TARGET}
-      args:
-        APP_LANG: ${APP_LANG}
-        BUILD_FILE: ${BUILD_FILE}
-        DOMAIN: bff
-        EXT: ${EXT:-java}   # default to "java" if unset
 
     environment:
       FASTAPI_URL: http://fastapi:8000
@@ -99,6 +92,7 @@ services:
   # ==========================================================
 
   minio:
+    <<: [*environment-file, *private-network]
     image: pgsty/minio:latest
 
     command: server /data --console-address ":9001"
@@ -120,9 +114,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
-
-    networks:
-      - backend
       
   # ==========================================================
   # MiniO
@@ -131,7 +122,7 @@ services:
   # ==========================================================
 
   minio-init:
-    <<: *private-network
+    <<: [*environment-file, *private-network]
     image: pgsty/minio:latest
 
     depends_on:
@@ -160,15 +151,10 @@ services:
   # ==========================================================
 
   fastapi:
-    <<: [*secrets-default, *private-network]
+    <<: [*environment-file, *secrets-default, *private-network]
     build:
+      <<: *build-target
       context: ./fastapi
-      target: ${TARGET}
-      args:
-        APP_LANG: ${APP_LANG}
-        BUILD_FILE: ${BUILD_FILE}
-        DOMAIN: fastapi
-        EXT: ${EXT:-java}   # default to "java" if unset
 
     depends_on:
       minio-init:
@@ -178,41 +164,6 @@ services:
       ENVIRONMENT: ${ENVIRONMENT}
       MINIO_ENDPOINT: ${MINIO_ENDPOINT}
       MINIO_BUCKET: ${MINIO_BUCKET}
-
-  # ==========================================================
-  # PLAYWRIGHT
-  #
-  # Run manually:
-  #
-  # docker compose up -d --build
-  # docker compose --profile test up
-  # ==========================================================
-
-  playwright:
-    profiles:
-      - test
-
-    image: mcr.microsoft.com/playwright:v1.62.0-noble
-
-    working_dir: /tests
-
-    depends_on:
-      minio-init:
-        condition: service_completed_successfully
-
-    environment:
-      BASE_URL: https://${DOMAIN}
-
-    volumes:
-      - ./tests:/tests
-
-    ipc: host
-
-    networks:
-      - public
-
-    command: npm install && npx playwright test
-
 
 # ============================================================
 # NETWORKS

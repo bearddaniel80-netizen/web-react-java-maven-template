@@ -9,10 +9,10 @@ RUN --mount=type=cache,target=/var/cache/apk \
 # ------- assembly ---------------
 FROM git-base AS assembly
 
-ARG DOMAIN
-ARG APP_LANG
-ARG BUILD_FILE
-ARG EXT
+ARG DOMAIN=bff
+ARG APP_LANG=java
+ARG BUILD_FILE=build.gradle
+ARG EXT=java
 
 ENV BUILD_FILE=${BUILD_FILE}
 
@@ -54,29 +54,28 @@ WORKDIR /app/${APP_LANG}/src/main
 
 RUN cp -R ${DOMAIN_DIR}/resources .
 
-# ---- build stage ----
-FROM maven:3.9-eclipse-temurin-21 AS build
+# -------- build ----------------
+FROM gradle:8-jdk21 AS build
 
-ARG APP_LANG
+ARG APP_LANG=java
 ENV APP_LANG=${APP_LANG}
 
 WORKDIR /app
-
-# Copy only the pom first so dependency downloads are cached until it changes
 COPY --from=assembly /app/build ./
-RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -q dependency:resolve dependency:resolve-plugins
 
-COPY ${APP_LANG} .
+RUN --mount=type=cache,target=/home/gradle/.gradle \
+    gradle --no-daemon dependencies > /dev/null
+
+COPY ${APP_LANG}/ .
 
 COPY --from=assembly /app/${APP_LANG} .
 
-# Remove flag -DskipTests to run spring test
-RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B package -DskipTests
+# Remove -x test to run spring test
+RUN --mount=type=cache,target=/home/gradle/.gradle \
+    gradle --no-daemon bootJar -x test
 
 # ---------- Java runtime ----------
 FROM eclipse-temurin:21-jre AS runtime
 WORKDIR /app
-COPY --from=build /app/target/aql-0.0.1.jar app.jar
-ENTRYPOINT ["java", "-jar", "app.jar"]
+COPY --from=build /app/build/libs/aql.jar aql.jar
+ENTRYPOINT ["java", "-jar", "aql.jar"]
