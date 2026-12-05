@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Javadoc</title>
+<style>
+  :root {
+    --bg: #f7f8fa;
+    --surface: #ffffff;
+    --text: #1c2430;
+    --muted: #5b6676;
+    --line: #d9dee6;
+    --accent: #1f5fbf;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151a21;
+      --surface: #1d242d;
+      --text: #e6eaf0;
+      --muted: #98a3b3;
+      --line: #2e3844;
+      --accent: #7fb0ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main {
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 3rem 1.25rem;
+  }
+  h1 { font-size: 1.75rem; margin: 0 0 .5rem; }
+  .intro { color: var(--muted); margin: 0 0 2rem; }
+  ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  li + li { border-top: 1px solid var(--line); }
+  a {
+    display: block;
+    padding: 1rem 1.25rem;
+    background: var(--surface);
+    color: inherit;
+    text-decoration: none;
+  }
+  a:hover, a:focus-visible { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .name { font-weight: 600; color: var(--accent); }
+  .desc { display: block; color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Javadoc</h1>
+  <p class="intro">API documentation for each service, generated from the latest build.</p>
+  <ul>
+    <li>
+      <a href="/docs/bff">
+        <span class="name">bff</span>
+        <span class="desc">Backend as frontend service</span>
+      </a>
+    </li>
+    <li>
+      <a href="/docs/fastapi">
+        <span class="name">fastapi</span>
+        <span class="desc">Backend service</span>
+      </a>
+    </li>
+    <li>
+      <a href="/docs/frontend">
+        <span class="name">frontend</span>
+        <span class="desc">Frontend service</span>
+      </a>
+    </li>
+  </ul>
+</main>
+</body>
+</html>

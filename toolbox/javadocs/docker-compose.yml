@@ -1,0 +1,81 @@
+x-runtime: &build-target
+    target: build
+
+x-common-command: &common-command
+    command: sh -c "gradle javadoc --no-daemon && mkdir -p /out/$$SERVICE && cp -r build/docs/javadoc/. /out/$$SERVICE/"
+
+x-common-volumes: &common-volume
+    volumes:
+      - javadocs:/out
+
+services:
+
+  # ==========================================================
+  # CADDY
+  #
+  # The ONLY container exposed to the Internet.
+  # ==========================================================
+
+  caddy:
+    build: ./caddy
+
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+      - javadocs:/srv/docs:ro
+
+  # ==========================================================
+  # Java / REACT
+  #
+  # One shot javadocs build.
+  # ==========================================================
+
+  frontend:
+    <<: [*common-command, *common-volume]
+    build:
+      <<: *build-target
+      context: ../../frontend
+    environment:
+      SERVICE: frontend
+  
+  # ==========================================================
+  # BFF
+  #
+  # One shot javadocs build.
+  # ==========================================================
+
+  bff:
+    <<: [*common-command, *common-volume]
+    build: 
+      <<: *build-target
+      context: ../../bff
+    environment:
+      SERVICE: bff
+
+  # ==========================================================
+  # FASTAPI
+  #
+  # One shot javadocs build.
+  # ==========================================================
+
+  fastapi:
+    <<: [*common-command, *common-volume]
+    build:
+      <<: *build-target
+      context: ../../fastapi
+    environment:
+      SERVICE: fastapi
+
+# ============================================================
+# VOLUMES
+# ============================================================
+
+volumes:
+  caddy_data:
+  caddy_config:
+  javadocs:

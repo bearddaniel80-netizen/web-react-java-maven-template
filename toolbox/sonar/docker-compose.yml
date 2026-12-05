@@ -1,0 +1,272 @@
+x-runtime: &build-target
+    target: build
+
+x-env: &environment-file
+    env_file: ../../common.env
+
+x-secrets: &secrets-default
+    secrets:
+      - fastapi_internal_key
+      - minio_app_user
+      - minio_app_password
+
+x-sonar-configs: &sonar-configs
+    volumes:
+      - gradle_cache:/home/gradle/.gradle
+    depends_on:
+      sonarqube:
+        condition: service_healthy
+
+x-public-networks: &public-network
+    networks:
+      - public
+
+x-semi-private-networks: &semi-network
+    networks:
+      - public
+      - backend
+
+x-private-networks: &private-network
+    networks:
+      - backend
+
+services:
+
+  # ==========================================================
+  # CADDY
+  #
+  # The ONLY container exposed to the Internet.
+  # ==========================================================
+
+  caddy:
+    <<: *public-network
+
+    build: ../../caddy
+
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+
+
+  # ==========================================================
+  # Java / REACT
+  #
+  # Not exposed to the Internet.
+  # Caddy talks to it internally.
+  # ==========================================================
+
+  frontend:
+    <<: [*environment-file, *public-network, *sonar-configs]
+
+    build:
+      <<: *build-target
+      context: ../../frontend
+
+    environment:
+      SONAR_HOST_URL: ${SONAR_HOST_URL}
+      SONAR_TOKEN: ${SONAR_TOKEN}
+
+    command: gradle --no-daemon sonar -Dsonar.projectKey=web-template-frontend -Dsonar.scm.disabled=true
+
+  # ==========================================================
+  # BFF
+  #
+  # Browser -> BFF -> FastAPI
+  # or
+  # Browser -> BFF -> MiniO -> FastAPI
+  #
+  # BFF is NOT publicly exposed.
+  # ==========================================================
+
+  bff:
+    <<: [*environment-file, *secrets-default, *sonar-configs, *semi-network ]
+    build: 
+      <<: *build-target
+      context: ../../bff
+
+    environment:
+      FASTAPI_URL: http://fastapi:8000
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_BUCKET: ${MINIO_BUCKET}
+      SONAR_HOST_URL: ${SONAR_HOST_URL}
+      SONAR_TOKEN: ${SONAR_TOKEN}
+
+    command: gradle --no-daemon sonar -Dsonar.projectKey=web-template-bff -Dsonar.scm.disabled=true
+
+    ports:
+      - "8080"
+
+  # ==========================================================
+  # MiniO
+  #
+  # Used to upload and download data/source files
+  # Completely private.
+  # ==========================================================
+
+  minio:
+    <<: [*environment-file, *private-network]
+    image: pgsty/minio:latest
+
+    command: server /data --console-address ":9001"
+
+    environment:
+      MINIO_ROOT_USER_FILE: /run/secrets/minio_root_user
+      MINIO_ROOT_PASSWORD_FILE: /run/secrets/minio_root_password
+
+    secrets:
+      - minio_root_user
+      - minio_root_password
+
+    volumes:
+      - minio_data:/data
+
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+      
+  # ==========================================================
+  # MiniO
+  #
+  # Ran once to add user policy.
+  # ==========================================================
+
+  minio-init:
+    <<: [*environment-file, *private-network]
+    image: pgsty/minio:latest
+
+    depends_on:
+      minio:
+        condition: service_healthy
+
+    secrets:
+      - minio_root_user
+      - minio_root_password
+      - minio_app_user
+      - minio_app_password
+
+    volumes:
+      - ../../minio/init-minio.sh:/init-minio.sh:ro
+      - ../../minio/policy.json:/policy.json:ro
+    
+    environment:
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+
+    entrypoint:  ["/bin/sh", "/init-minio.sh"]
+
+  # ==========================================================
+  # FASTAPI
+  #
+  # Completely private.
+  # ==========================================================
+
+  fastapi:
+    <<: [*environment-file, *secrets-default, *private-network, *sonar-configs]
+    build:
+      <<: *build-target
+      context: ../../fastapi
+
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_BUCKET: ${MINIO_BUCKET}
+      SONAR_HOST_URL: ${SONAR_HOST_URL}
+      SONAR_TOKEN: ${SONAR_TOKEN}
+
+    command: gradle --no-daemon sonar -Dsonar.projectKey=web-template-fastapi -Dsonar.scm.disabled=true
+
+  sonarqube:
+    <<: *semi-network
+    image: sonarqube:10.7-community
+    container_name: sonarqube
+    depends_on:
+      sonar-db:
+        condition: service_healthy
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonar-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: sonar    
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9000/api/system/status | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    ports:
+      - "9000:9000"
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_extensions:/opt/sonarqube/extensions
+      - sonarqube_logs:/opt/sonarqube/logs
+
+  sonar-db:
+    <<: *private-network
+    image: postgres:16
+    container_name: sonar-db
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: sonar
+      POSTGRES_DB: sonar
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar -d sonar"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+# ============================================================
+# NETWORKS
+# ============================================================
+
+networks:
+
+  # Caddy <-> React
+  # Caddy <-> BFF
+  public:
+
+  # BFF <-> FastAPI
+  # BFF <-> MiniO
+  # FastAPI <-> MiniO
+  backend:
+
+
+# ============================================================
+# VOLUMES
+# ============================================================
+
+volumes:
+  caddy_data:
+  caddy_config:
+  minio_data:
+  gradle_cache:
+  sonarqube_data:
+  sonarqube_extensions:
+  sonarqube_logs:
+
+# ============================================================
+# SECRETS
+# ============================================================
+secrets:
+  fastapi_internal_key:
+    file: ../../secrets/fastapi_internal_key.txt
+  minio_root_password:
+    file: ../../secrets/minio_root_password.txt
+  minio_root_user:
+    file: ../../secrets/minio_root_user.txt  
+  minio_app_password:
+    file: ../../secrets/minio_app_password.txt
+  minio_app_user:
+    file: ../../secrets/minio_app_user.txt

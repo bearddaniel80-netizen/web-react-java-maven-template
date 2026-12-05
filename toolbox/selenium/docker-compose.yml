@@ -1,0 +1,90 @@
+x-node: &node
+  shm_size: "2gb"
+  depends_on:
+    - selenium-hub
+  environment: &node-env
+    SE_EVENT_BUS_HOST: selenium-hub
+    SE_EVENT_BUS_PUBLISH_PORT: 4442
+    SE_EVENT_BUS_SUBSCRIBE_PORT: 4443
+    SE_NODE_MAX_SESSIONS: 2
+    SE_NODE_OVERRIDE_MAX_SESSIONS: "true"
+  networks:
+    - e2e      # talk to the hub
+    - public   # reach the frontend
+
+services:
+
+  # ==========================================================
+  # SELENIUM HUB
+  #
+  # Centralized web driver.
+  # ==========================================================
+  
+  selenium-hub:
+    image: selenium/hub:4.27.0
+    networks:
+      - e2e
+    healthcheck:
+      test: ["CMD", "/opt/bin/check-grid.sh", "--host", "0.0.0.0", "--port", "4444"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ==========================================================
+  # SELENIUM DRIVER (CHROME)
+  #
+  # Web driver.
+  # ==========================================================
+  selenium-chromium:
+    <<: *node
+    image: selenium/node-chromium:4.27.0
+
+  # ==========================================================
+  # SELENIUM DRIVER (FIREFOX)
+  #
+  # Web driver.
+  # ========================================================== 
+  selenium-firefox:
+    <<: *node
+    image: selenium/node-firefox:4.27.0
+
+  # ==========================================================
+  # SELENIUM DRIVER (EDGE)
+  #
+  # Web driver. amd64 only; drop on ARM
+  # ==========================================================
+  
+#  selenium-edge:                      # 
+#    <<: *node
+#    image: selenium/node-edge:4.27.0
+
+  # ==========================================================
+  # SELENIUM RUNNER
+  #
+  # Automated web test.
+  # ==========================================================
+  
+  e2e-runner:
+    build: ./toolbox/selenium/e2e                     # your test project
+    
+    depends_on:
+      selenium-hub:
+        condition: service_healthy
+
+    environment:
+      SELENIUM_REMOTE_URL: http://selenium-hub:4444/wd/hub
+      BASE_URL: http://frontend:8080    # use the frontend's real internal port
+    
+    volumes:
+      - ./toolbox/selenium/e2e/reports:/app/build/reports
+
+    networks:
+      - e2e
+      - public
+
+# ============================================================
+# NETWORKS
+# ============================================================
+
+networks:
+  e2e:
